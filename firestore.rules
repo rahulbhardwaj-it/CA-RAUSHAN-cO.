@@ -1,0 +1,301 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'rahul.bhardwaj.it@gmail.com'
+      );
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'companyName', 'panOrGstin', 'city', 'role', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'companyName', 'panOrGstin', 'city', 'role', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 120 &&
+        data.companyName is string && data.companyName.size() <= 120 &&
+        data.panOrGstin is string && data.panOrGstin.size() <= 20 &&
+        data.city is string && data.city.size() <= 80 &&
+        data.role in ['client', 'partner'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidConsultation(data) {
+      return data.keys().hasAll([
+          'ownerId', 'fullName', 'email', 'phone', 'city', 'serviceType',
+          'preferredDate', 'preferredSlot', 'notes', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'fullName', 'email', 'phone', 'city', 'serviceType',
+          'preferredDate', 'preferredSlot', 'notes', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 120 &&
+        data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 20 &&
+        data.city is string && data.city.size() >= 2 && data.city.size() <= 60 &&
+        data.serviceType in [
+          'Audit & PSU Assurance',
+          'Tax Advisory & Filing',
+          'Finance & Budgeting',
+          'Accounting & Bookkeeping',
+          'PSU & Govt Consultancy',
+          'Tax Scrutiny & Compliance'
+        ] &&
+        data.preferredDate is string && data.preferredDate.size() >= 10 && data.preferredDate.size() <= 20 &&
+        data.preferredDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.preferredSlot in ['10:00 AM IST', '12:00 PM IST', '03:00 PM IST', '05:30 PM IST'] &&
+        data.notes is string && data.notes.size() <= 1000 &&
+        data.status in ['pending', 'confirmed', 'completed', 'cancelled'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPortalDocument(data) {
+      return data.keys().hasAll([
+          'ownerId', 'ownerName', 'ownerEmail', 'title', 'category', 'assessmentYear',
+          'fileName', 'fileSizeBytes', 'mimeType', 'checksumSha256', 'clientNotes',
+          'partnerRemarks', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'ownerName', 'ownerEmail', 'title', 'category', 'assessmentYear',
+          'fileName', 'fileSizeBytes', 'mimeType', 'checksumSha256', 'clientNotes',
+          'partnerRemarks', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100 &&
+        data.ownerEmail is string && data.ownerEmail.size() >= 5 && data.ownerEmail.size() <= 120 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+        data.category in [
+          'Income Tax & ITR',
+          'GST Returns',
+          'TDS & Form 16',
+          'Audit & Financials',
+          'ROC & Compliance',
+          'CA Advisory Memo'
+        ] &&
+        data.assessmentYear is string && data.assessmentYear.size() >= 4 && data.assessmentYear.size() <= 20 &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 160 &&
+        data.fileSizeBytes is int && data.fileSizeBytes > 0 && data.fileSizeBytes <= 52428800 &&
+        data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 100 &&
+        data.checksumSha256 is string && data.checksumSha256.size() >= 16 && data.checksumSha256.size() <= 64 &&
+        data.checksumSha256.matches('^[a-fA-F0-9]+$') &&
+        data.clientNotes is string && data.clientNotes.size() <= 1000 &&
+        data.partnerRemarks is string && data.partnerRemarks.size() <= 500 &&
+        data.status in ['submitted', 'under_review', 'verified', 'action_required'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSupportThread(data) {
+      return data.keys().hasAll([
+          'ownerId', 'ownerName', 'ownerEmail', 'subject', 'urgency', 'status',
+          'lastMessagePreview', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'ownerName', 'ownerEmail', 'subject', 'urgency', 'status',
+          'lastMessagePreview', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100 &&
+        data.ownerEmail is string && data.ownerEmail.size() >= 5 && data.ownerEmail.size() <= 120 &&
+        data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 140 &&
+        data.urgency in ['Standard Query', 'Urgent Scrutiny / Notice', 'Deadline Today'] &&
+        data.status in ['open', 'in_progress', 'resolved'] &&
+        data.lastMessagePreview is string && data.lastMessagePreview.size() <= 200 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSupportMessage(data, threadId) {
+      return data.keys().hasAll([
+          'threadId', 'senderId', 'senderName', 'senderRole', 'body', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'threadId', 'senderId', 'senderName', 'senderRole', 'body', 'createdAt'
+        ]) &&
+        isValidId(data.threadId) &&
+        data.threadId == threadId &&
+        isValidId(data.senderId) &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100 &&
+        data.senderRole in ['client', 'partner'] &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 1500 &&
+        data.createdAt is timestamp;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUser(incoming()) &&
+        incoming().uid == userId &&
+        incoming().role == 'client' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isSignedIn() &&
+        isValidUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'companyName', 'panOrGstin', 'city', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /consultations/{bookingId} {
+      allow get: if isValidId(bookingId) && (isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid);
+      allow create: if isValidId(bookingId) &&
+        isSignedIn() &&
+        isValidConsultation(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(bookingId) &&
+        isSignedIn() &&
+        isValidConsultation(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().status in ['pending', 'confirmed'] &&
+            incoming().status == 'cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().status == 'pending' &&
+            incoming().status == existing().status &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'preferredDate', 'preferredSlot', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /portalDocuments/{docId} {
+      allow get: if isValidId(docId) && (isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid);
+      allow create: if isValidId(docId) &&
+        isSignedIn() &&
+        isValidPortalDocument(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().status == 'submitted' &&
+        incoming().partnerRemarks == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(docId) &&
+        isSignedIn() &&
+        isValidPortalDocument(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().status in ['submitted', 'action_required'] &&
+            incoming().status == 'submitted' &&
+            incoming().partnerRemarks == existing().partnerRemarks &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['clientNotes', 'status', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(docId) && (isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid && existing().status == 'submitted'));
+    }
+
+    match /supportThreads/{threadId} {
+      allow get: if isValidId(threadId) && (isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid);
+      allow create: if isValidId(threadId) &&
+        isSignedIn() &&
+        isValidSupportThread(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().status == 'open' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(threadId) &&
+        isSignedIn() &&
+        isValidSupportThread(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().status != 'resolved' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['lastMessagePreview', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow get: if isValidId(threadId) && isValidId(messageId) && (
+          isAdmin() ||
+          (isSignedIn() && get(/databases/$(database)/documents/supportThreads/$(threadId)).data.ownerId == request.auth.uid)
+        );
+        allow list: if isValidId(threadId) && (
+          isAdmin() ||
+          (isSignedIn() && get(/databases/$(database)/documents/supportThreads/$(threadId)).data.ownerId == request.auth.uid)
+        );
+        allow create: if isValidId(threadId) && isValidId(messageId) &&
+          isSignedIn() &&
+          isValidSupportMessage(incoming(), threadId) &&
+          incoming().senderId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          existsAfter(/databases/$(database)/documents/supportThreads/$(threadId)) && (
+            (isAdmin() && incoming().senderRole == 'partner') ||
+            (
+              getAfter(/databases/$(database)/documents/supportThreads/$(threadId)).data.ownerId == request.auth.uid &&
+              getAfter(/databases/$(database)/documents/supportThreads/$(threadId)).data.status != 'resolved' &&
+              incoming().senderRole == 'client'
+            )
+          );
+        allow update, delete: if false;
+      }
+    }
+  }
+}
