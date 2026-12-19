@@ -10,6 +10,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidEmailId(id) {
+      return id is string && id.size() >= 5 && id.size() <= 120 && id.matches('^[^/\\s@]+@[^/\\s@]+\\.[^/\\s@]+$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -29,8 +33,27 @@ service cloud.firestore {
     function isAdmin() {
       return isSignedIn() && (
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
-        request.auth.token.email == 'rahul.bhardwaj.it@gmail.com'
+        (
+          request.auth.token.email != null &&
+          exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower())) &&
+          get(/databases/$(database)/documents/admins/$(request.auth.token.email.lower())).data.active == true
+        ) ||
+        (
+          request.auth.token.email != null &&
+          request.auth.token.email.lower() in [
+            'rahul.bhardwaj.it@gmail.com',
+            'imcaraushanofficial@zohomail.in',
+            'imcaraushanofficial@gmail.com'
+          ]
+        )
       );
+    }
+
+    function isDeskAgent() {
+      return isSignedIn() &&
+        request.auth.token.email != null &&
+        exists(/databases/$(database)/documents/deskAgents/$(request.auth.token.email.lower())) &&
+        get(/databases/$(database)/documents/deskAgents/$(request.auth.token.email.lower())).data.active == true;
     }
 
     function isValidUser(data) {
@@ -58,7 +81,9 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'ownerId', 'fullName', 'email', 'phone', 'city', 'serviceType',
-          'preferredDate', 'preferredSlot', 'notes', 'status', 'createdAt', 'updatedAt'
+          'preferredDate', 'preferredSlot', 'notes', 'status',
+          'assignedAgentEmail', 'assignedAgentName', 'transferredBy', 'transferredAt',
+          'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.ownerId) &&
         data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
@@ -71,13 +96,19 @@ service cloud.firestore {
           'Finance & Budgeting',
           'Accounting & Bookkeeping',
           'PSU & Govt Consultancy',
-          'Tax Scrutiny & Compliance'
+          'Tax Scrutiny & Compliance',
+          'International Taxation (UAE, UK, USA, Singapore)',
+          'Stock & Equity Analysis'
         ] &&
         data.preferredDate is string && data.preferredDate.size() >= 10 && data.preferredDate.size() <= 20 &&
         data.preferredDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
         data.preferredSlot in ['10:00 AM IST', '12:00 PM IST', '03:00 PM IST', '05:30 PM IST'] &&
         data.notes is string && data.notes.size() <= 1000 &&
         data.status in ['pending', 'confirmed', 'completed', 'cancelled'] &&
+        (!('assignedAgentEmail' in data) || (data.assignedAgentEmail is string && data.assignedAgentEmail.size() <= 120)) &&
+        (!('assignedAgentName' in data) || (data.assignedAgentName is string && data.assignedAgentName.size() <= 100)) &&
+        (!('transferredBy' in data) || (data.transferredBy is string && data.transferredBy.size() <= 120)) &&
+        (!('transferredAt' in data) || data.transferredAt == null || data.transferredAt is timestamp) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -124,16 +155,25 @@ service cloud.firestore {
           'lastMessagePreview', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'ownerId', 'ownerName', 'ownerEmail', 'subject', 'urgency', 'status',
-          'lastMessagePreview', 'createdAt', 'updatedAt'
+          'ownerId', 'ownerName', 'ownerEmail', 'ownerPhone', 'subject', 'urgency', 'status',
+          'lastMessagePreview', 'assignedAgentEmail', 'assignedAgentName',
+          'closingComment', 'resolvedAt', 'transferredBy', 'transferredAt',
+          'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.ownerId) &&
         data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100 &&
         data.ownerEmail is string && data.ownerEmail.size() >= 5 && data.ownerEmail.size() <= 120 &&
+        (!('ownerPhone' in data) || (data.ownerPhone is string && data.ownerPhone.size() <= 20)) &&
         data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 140 &&
         data.urgency in ['Standard Query', 'Urgent Scrutiny / Notice', 'Deadline Today'] &&
         data.status in ['open', 'in_progress', 'resolved'] &&
         data.lastMessagePreview is string && data.lastMessagePreview.size() <= 200 &&
+        (!('assignedAgentEmail' in data) || (data.assignedAgentEmail is string && data.assignedAgentEmail.size() <= 120)) &&
+        (!('assignedAgentName' in data) || (data.assignedAgentName is string && data.assignedAgentName.size() <= 100)) &&
+        (!('closingComment' in data) || (data.closingComment is string && data.closingComment.size() <= 1000)) &&
+        (!('resolvedAt' in data) || data.resolvedAt == null || data.resolvedAt is timestamp) &&
+        (!('transferredBy' in data) || (data.transferredBy is string && data.transferredBy.size() <= 120)) &&
+        (!('transferredAt' in data) || data.transferredAt == null || data.transferredAt is timestamp) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -154,9 +194,204 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidDeskAgent(data) {
+      return data.keys().hasAll([
+          'email', 'fullName', 'phone', 'specialization', 'officeLocation',
+          'active', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'email', 'fullName', 'phone', 'specialization', 'officeLocation',
+          'active', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidEmailId(data.email) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+        data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 20 &&
+        data.specialization is string && data.specialization.size() >= 2 && data.specialization.size() <= 100 &&
+        data.officeLocation is string && data.officeLocation.size() >= 2 && data.officeLocation.size() <= 80 &&
+        data.active is bool &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDeskLead(data) {
+      return data.keys().hasAll([
+          'ownerId', 'fullName', 'phone', 'email', 'subject', 'urgency', 'message',
+          'source', 'status', 'assignedAgentEmail', 'assignedAgentName', 'deskNotes',
+          'threadId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'fullName', 'phone', 'email', 'subject', 'urgency', 'message',
+          'source', 'status', 'assignedAgentEmail', 'assignedAgentName', 'deskNotes',
+          'closingComment', 'resolvedAt', 'transferredBy', 'transferredAt',
+          'threadId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+        data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 20 &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 120 &&
+        data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 140 &&
+        data.urgency in ['Standard Query', 'Urgent Scrutiny / Notice', 'Deadline Today'] &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 1500 &&
+        data.source in ['floating_desk', 'portal_desk'] &&
+        data.status in ['new', 'assigned', 'in_progress', 'resolved'] &&
+        data.assignedAgentEmail is string && data.assignedAgentEmail.size() <= 120 &&
+        data.assignedAgentName is string && data.assignedAgentName.size() <= 100 &&
+        data.deskNotes is string && data.deskNotes.size() <= 1000 &&
+        (!('closingComment' in data) || (data.closingComment is string && data.closingComment.size() <= 1000)) &&
+        (!('resolvedAt' in data) || data.resolvedAt == null || data.resolvedAt is timestamp) &&
+        (!('transferredBy' in data) || (data.transferredBy is string && data.transferredBy.size() <= 120)) &&
+        (!('transferredAt' in data) || data.transferredAt == null || data.transferredAt is timestamp) &&
+        data.threadId is string && data.threadId.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminAccount(data) {
+      return data.keys().hasAll([
+          'email', 'fullName', 'phone', 'designation', 'active', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'email', 'fullName', 'phone', 'designation', 'active', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidEmailId(data.email) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+        data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 20 &&
+        data.designation is string && data.designation.size() >= 2 && data.designation.size() <= 100 &&
+        data.active is bool &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminNotification(data) {
+      return data.keys().hasAll([
+          'ownerId', 'eventType', 'actorName', 'actorEmail', 'actorPhone', 'summary', 'emailDispatched', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'eventType', 'actorName', 'actorEmail', 'actorPhone', 'summary', 'emailDispatched', 'createdAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.eventType in [
+          'user_registered',
+          'consultation_booked',
+          'portal_document_submitted',
+          'entity_profile_updated',
+          'live_desk_lead',
+          'lead_assigned',
+          'staff_account_provisioned'
+        ] &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 100 &&
+        data.actorEmail is string && data.actorEmail.size() >= 5 && data.actorEmail.size() <= 120 &&
+        data.actorPhone is string && data.actorPhone.size() <= 20 &&
+        data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 300 &&
+        data.emailDispatched is bool &&
+        data.createdAt is timestamp;
+    }
+
     match /admins/{adminId} {
-      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
-      allow list, create, update, delete: if false;
+      allow get: if isAdmin() ||
+        (isValidId(adminId) && isOwner(adminId)) ||
+        (isValidEmailId(adminId) && isSignedIn() && request.auth.token.email != null && adminId == request.auth.token.email.lower());
+      allow list: if isAdmin();
+      allow create: if isValidEmailId(adminId) &&
+        isAdmin() &&
+        isValidAdminAccount(incoming()) &&
+        incoming().email == adminId &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidEmailId(adminId) &&
+        isAdmin() &&
+        isValidAdminAccount(incoming()) &&
+        incoming().email == existing().email &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidEmailId(adminId) &&
+        isAdmin() &&
+        !(adminId in ['rahul.bhardwaj.it@gmail.com', 'imcaraushanofficial@zohomail.in', 'imcaraushanofficial@gmail.com']);
+    }
+
+    match /deskAgents/{agentEmailId} {
+      allow get: if isValidEmailId(agentEmailId) && (
+        isAdmin() ||
+        isDeskAgent() ||
+        (isSignedIn() && request.auth.token.email != null && agentEmailId == request.auth.token.email.lower())
+      );
+      allow list: if isAdmin() || isDeskAgent();
+      allow create: if isValidEmailId(agentEmailId) &&
+        isAdmin() &&
+        isValidDeskAgent(incoming()) &&
+        incoming().email == agentEmailId &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidEmailId(agentEmailId) &&
+        isAdmin() &&
+        isValidDeskAgent(incoming()) &&
+        incoming().email == existing().email &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidEmailId(agentEmailId) && isAdmin();
+    }
+
+    match /deskLeads/{leadId} {
+      allow get: if isValidId(leadId) && (
+        isAdmin() ||
+        (isDeskAgent() && existing().assignedAgentEmail == request.auth.token.email.lower()) ||
+        (isSignedIn() && existing().ownerId == request.auth.uid)
+      );
+      allow list: if isAdmin() ||
+        (isDeskAgent() && existing().assignedAgentEmail == request.auth.token.email.lower()) ||
+        (isSignedIn() && existing().ownerId == request.auth.uid);
+      allow create: if isValidId(leadId) &&
+        isValidDeskLead(incoming()) &&
+        ((isSignedIn() && incoming().ownerId == request.auth.uid) || (!isSignedIn() && incoming().ownerId == 'guest')) &&
+        incoming().status == 'new' &&
+        incoming().assignedAgentEmail == '' &&
+        incoming().assignedAgentName == '' &&
+        incoming().deskNotes == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(leadId) &&
+        isSignedIn() &&
+        isValidDeskLead(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isDeskAgent() &&
+            existing().assignedAgentEmail == request.auth.token.email.lower() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'deskNotes', 'closingComment', 'resolvedAt',
+              'assignedAgentEmail', 'assignedAgentName', 'transferredBy', 'transferredAt', 'updatedAt'
+            ]) &&
+            (
+              (incoming().assignedAgentEmail == existing().assignedAgentEmail &&
+               incoming().assignedAgentName == existing().assignedAgentName) ||
+              (isValidEmailId(incoming().assignedAgentEmail) &&
+               exists(/databases/$(database)/documents/deskAgents/$(incoming().assignedAgentEmail)) &&
+               get(/databases/$(database)/documents/deskAgents/$(incoming().assignedAgentEmail)).data.active == true)
+            )
+          )
+        );
+      allow delete: if isValidId(leadId) && isAdmin();
+    }
+
+    match /adminNotifications/{notifId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(notifId) &&
+        isValidAdminNotification(incoming()) &&
+        (
+          (isSignedIn() && incoming().ownerId == request.auth.uid) ||
+          (request.auth != null && incoming().ownerId == request.auth.uid && incoming().eventType == 'user_registered') ||
+          (!isSignedIn() && incoming().ownerId == 'guest' && incoming().eventType == 'live_desk_lead')
+        ) &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
     }
 
     match /users/{userId} {
@@ -186,13 +421,21 @@ service cloud.firestore {
     }
 
     match /consultations/{bookingId} {
-      allow get: if isValidId(bookingId) && (isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid));
-      allow list: if isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid);
+      allow get: if isValidId(bookingId) && (
+        isAdmin() ||
+        (isSignedIn() && existing().ownerId == request.auth.uid) ||
+        (isDeskAgent() && existing().assignedAgentEmail == request.auth.token.email.lower())
+      );
+      allow list: if isAdmin() ||
+        (isSignedIn() && existing().ownerId == request.auth.uid) ||
+        (isDeskAgent() && existing().assignedAgentEmail == request.auth.token.email.lower());
       allow create: if isValidId(bookingId) &&
         isSignedIn() &&
         isValidConsultation(incoming()) &&
         incoming().ownerId == request.auth.uid &&
         incoming().status == 'pending' &&
+        (!('assignedAgentEmail' in incoming()) || incoming().assignedAgentEmail == '') &&
+        (!('assignedAgentName' in incoming()) || incoming().assignedAgentName == '') &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(bookingId) &&
@@ -202,6 +445,20 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
           isAdmin() ||
+          (
+            isDeskAgent() &&
+            existing().assignedAgentEmail == request.auth.token.email.lower() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'assignedAgentEmail', 'assignedAgentName', 'transferredBy', 'transferredAt', 'updatedAt'
+            ]) &&
+            (
+              (incoming().assignedAgentEmail == existing().assignedAgentEmail &&
+               incoming().assignedAgentName == existing().assignedAgentName) ||
+              (isValidEmailId(incoming().assignedAgentEmail) &&
+               exists(/databases/$(database)/documents/deskAgents/$(incoming().assignedAgentEmail)) &&
+               get(/databases/$(database)/documents/deskAgents/$(incoming().assignedAgentEmail)).data.active == true)
+            )
+          ) ||
           (
             existing().ownerId == request.auth.uid &&
             existing().status in ['pending', 'confirmed'] &&
@@ -248,13 +505,21 @@ service cloud.firestore {
     }
 
     match /supportThreads/{threadId} {
-      allow get: if isValidId(threadId) && (isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid));
-      allow list: if isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid);
+      allow get: if isValidId(threadId) && (
+        isAdmin() ||
+        (isSignedIn() && existing().ownerId == request.auth.uid) ||
+        (isDeskAgent() && existing().assignedAgentEmail == request.auth.token.email.lower())
+      );
+      allow list: if isAdmin() ||
+        (isSignedIn() && existing().ownerId == request.auth.uid) ||
+        (isDeskAgent() && existing().assignedAgentEmail == request.auth.token.email.lower());
       allow create: if isValidId(threadId) &&
         isSignedIn() &&
         isValidSupportThread(incoming()) &&
         incoming().ownerId == request.auth.uid &&
         incoming().status == 'open' &&
+        (!('assignedAgentEmail' in incoming()) || incoming().assignedAgentEmail == '') &&
+        (!('assignedAgentName' in incoming()) || incoming().assignedAgentName == '') &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(threadId) &&
@@ -264,6 +529,21 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
           isAdmin() ||
+          (
+            isDeskAgent() &&
+            existing().assignedAgentEmail == request.auth.token.email.lower() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'lastMessagePreview', 'closingComment', 'resolvedAt',
+              'assignedAgentEmail', 'assignedAgentName', 'transferredBy', 'transferredAt', 'updatedAt'
+            ]) &&
+            (
+              (incoming().assignedAgentEmail == existing().assignedAgentEmail &&
+               incoming().assignedAgentName == existing().assignedAgentName) ||
+              (isValidEmailId(incoming().assignedAgentEmail) &&
+               exists(/databases/$(database)/documents/deskAgents/$(incoming().assignedAgentEmail)) &&
+               get(/databases/$(database)/documents/deskAgents/$(incoming().assignedAgentEmail)).data.active == true)
+            )
+          ) ||
           (
             existing().ownerId == request.auth.uid &&
             existing().status != 'resolved' &&
@@ -275,11 +555,13 @@ service cloud.firestore {
       match /messages/{messageId} {
         allow get: if isValidId(threadId) && isValidId(messageId) && (
           isAdmin() ||
-          (isSignedIn() && get(/databases/$(database)/documents/supportThreads/$(threadId)).data.ownerId == request.auth.uid)
+          (isSignedIn() && get(/databases/$(database)/documents/supportThreads/$(threadId)).data.ownerId == request.auth.uid) ||
+          (isDeskAgent() && get(/databases/$(database)/documents/supportThreads/$(threadId)).data.assignedAgentEmail == request.auth.token.email.lower())
         );
         allow list: if isValidId(threadId) && (
           isAdmin() ||
-          (isSignedIn() && get(/databases/$(database)/documents/supportThreads/$(threadId)).data.ownerId == request.auth.uid)
+          (isSignedIn() && get(/databases/$(database)/documents/supportThreads/$(threadId)).data.ownerId == request.auth.uid) ||
+          (isDeskAgent() && get(/databases/$(database)/documents/supportThreads/$(threadId)).data.assignedAgentEmail == request.auth.token.email.lower())
         );
         allow create: if isValidId(threadId) && isValidId(messageId) &&
           isSignedIn() &&
@@ -288,6 +570,11 @@ service cloud.firestore {
           incoming().createdAt == request.time &&
           existsAfter(/databases/$(database)/documents/supportThreads/$(threadId)) && (
             (isAdmin() && incoming().senderRole == 'partner') ||
+            (
+              isDeskAgent() &&
+              getAfter(/databases/$(database)/documents/supportThreads/$(threadId)).data.assignedAgentEmail == request.auth.token.email.lower() &&
+              incoming().senderRole == 'partner'
+            ) ||
             (
               getAfter(/databases/$(database)/documents/supportThreads/$(threadId)).data.ownerId == request.auth.uid &&
               getAfter(/databases/$(database)/documents/supportThreads/$(threadId)).data.status != 'resolved' &&

@@ -1,5 +1,15 @@
 import type { Timestamp } from 'firebase/firestore';
 
+export type AppRoute =
+  | '/'
+  | '/about'
+  | '/services'
+  | '/tax-calculator'
+  | '/portfolio'
+  | '/faq'
+  | '/book'
+  | '/portal';
+
 export type UserRole = 'client' | 'partner';
 
 export interface UserProfile {
@@ -20,7 +30,9 @@ export type ConsultationServiceType =
   | 'Finance & Budgeting'
   | 'Accounting & Bookkeeping'
   | 'PSU & Govt Consultancy'
-  | 'Tax Scrutiny & Compliance';
+  | 'Tax Scrutiny & Compliance'
+  | 'International Taxation (UAE, UK, USA, Singapore)'
+  | 'Stock & Equity Analysis';
 
 export type ConsultationSlot =
   | '10:00 AM IST'
@@ -42,6 +54,10 @@ export interface ConsultationBooking {
   preferredSlot: ConsultationSlot;
   notes: string;
   status: ConsultationStatus;
+  assignedAgentEmail?: string;
+  assignedAgentName?: string;
+  transferredBy?: string;
+  transferredAt?: Timestamp | null;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
@@ -87,10 +103,17 @@ export interface SupportThread {
   ownerId: string;
   ownerName: string;
   ownerEmail: string;
+  ownerPhone?: string;
   subject: string;
   urgency: ThreadUrgency;
   status: ThreadStatus;
   lastMessagePreview: string;
+  assignedAgentEmail?: string;
+  assignedAgentName?: string;
+  closingComment?: string;
+  resolvedAt?: Timestamp | null;
+  transferredBy?: string;
+  transferredAt?: Timestamp | null;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
@@ -105,6 +128,77 @@ export interface SupportMessage {
   createdAt: Timestamp;
 }
 
+export interface DeskAgent {
+  id: string;
+  email: string;
+  fullName: string;
+  phone: string;
+  specialization: string;
+  officeLocation: string;
+  active: boolean;
+  createdBy: string;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+}
+
+export interface AdminAccount {
+  id: string;
+  email: string;
+  fullName: string;
+  phone: string;
+  designation: string;
+  active: boolean;
+  createdBy: string;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+}
+
+export type DeskLeadStatus = 'new' | 'assigned' | 'in_progress' | 'resolved';
+
+export interface DeskLead {
+  id: string;
+  ownerId: string;
+  fullName: string;
+  phone: string;
+  email: string;
+  subject: string;
+  urgency: ThreadUrgency;
+  message: string;
+  source: 'floating_desk' | 'portal_desk';
+  status: DeskLeadStatus;
+  assignedAgentEmail: string;
+  assignedAgentName: string;
+  deskNotes: string;
+  closingComment?: string;
+  resolvedAt?: Timestamp | null;
+  transferredBy?: string;
+  transferredAt?: Timestamp | null;
+  threadId: string;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+}
+
+export type AdminNotificationEventType =
+  | 'user_registered'
+  | 'consultation_booked'
+  | 'portal_document_submitted'
+  | 'entity_profile_updated'
+  | 'live_desk_lead'
+  | 'lead_assigned'
+  | 'staff_account_provisioned';
+
+export interface AdminNotification {
+  id: string;
+  ownerId: string;
+  eventType: AdminNotificationEventType;
+  actorName: string;
+  actorEmail: string;
+  actorPhone: string;
+  summary: string;
+  emailDispatched: boolean;
+  createdAt: Timestamp;
+}
+
 export const SERVICE_TYPES: ConsultationServiceType[] = [
   'Audit & PSU Assurance',
   'Tax Advisory & Filing',
@@ -112,6 +206,8 @@ export const SERVICE_TYPES: ConsultationServiceType[] = [
   'Accounting & Bookkeeping',
   'PSU & Govt Consultancy',
   'Tax Scrutiny & Compliance',
+  'International Taxation (UAE, UK, USA, Singapore)',
+  'Stock & Equity Analysis',
 ];
 
 export const CONSULTATION_SLOTS: ConsultationSlot[] = [
@@ -138,7 +234,11 @@ export const ASSESSMENT_YEARS: string[] = [
 ];
 
 export const PAN_INDIA_CITIES: string[] = [
-  'Online / PAN-India',
+  'Online / Video (PAN-India)',
+  'Online / Global (UAE, UK, USA, Singapore)',
+  'In-Person: Faridabad (Sector 91, 121003)',
+  'In-Person: Delhi (Pitampura, 110034)',
+  'In-Person: Gaya (Konch, Bihar 824207)',
   'Delhi NCR',
   'Mumbai',
   'Bengaluru',
@@ -151,4 +251,8 @@ export const PAN_INDIA_CITIES: string[] = [
   'Lucknow',
   'Jaipur',
   'Bhubaneswar',
+  'UAE (Dubai / Abu Dhabi)',
+  'United Kingdom (London)',
+  'United States',
+  'Singapore',
 ];
